@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sixcolor — e-paper photo dither</title>
+<style>
+  :root{
+    --bg:#111214;
+    --panel:#17181b;
+    --line:#2a2c30;
+    --ink:#eceae4;
+    --dim:#8b8d92;
+    --black:#393039;
+    --white:#ffffff;
+    --green:#285b3a;
+    --blue:#0080ff;
+    --red:#9c484b;
+    --yellow:#d0be47;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  body{padding-bottom:env(safe-area-inset-bottom);}
+
+  header{
+    padding:22px 20px 14px;
+    border-bottom:1px solid var(--line);
+  }
+  .eyebrow{
+    font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--yellow); font-weight:600; margin-bottom:6px;
+  }
+  h1{
+    margin:0; font-size:22px; font-weight:650; letter-spacing:-0.01em;
+  }
+  .sub{color:var(--dim); font-size:13px; margin-top:4px;}
+
+  main{max-width:640px; margin:0 auto; padding:18px 16px 40px;}
+
+  .drop{
+    border:1.5px dashed var(--line);
+    border-radius:14px;
+    padding:36px 16px;
+    text-align:center;
+    color:var(--dim);
+    font-size:14px;
+    cursor:pointer;
+    transition:border-color .15s, background .15s;
+  }
+  .drop.drag{border-color:var(--yellow); background:#1c1c14;}
+  .drop b{color:var(--ink); font-weight:600;}
+  input[type=file]{display:none;}
+
+  .stage{
+    display:none;
+    margin-top:16px;
+  }
+  .stage.active{display:block;}
+
+  .canvas-wrap{
+    position:relative;
+    border-radius:10px;
+    overflow:hidden;
+    background:#000;
+    border:1px solid var(--line);
+    aspect-ratio:3/2;
+    display:flex; align-items:center; justify-content:center;
+  }
+  canvas{max-width:100%; max-height:100%; display:block; image-rendering:pixelated;}
+  .badge{
+    position:absolute; top:8px; left:8px;
+    font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+    background:rgba(0,0,0,.55); color:var(--ink);
+    padding:4px 8px; border-radius:20px;
+    backdrop-filter:blur(4px);
+  }
+  .swatches{display:flex; gap:4px; position:absolute; bottom:8px; left:8px;}
+  .sw{width:12px;height:12px;border-radius:3px;border:1px solid rgba(255,255,255,.25);}
+
+  .panel{
+    margin-top:16px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:16px;
+  }
+
+  .row{margin-bottom:16px;}
+  .row:last-child{margin-bottom:0;}
+  .row-head{
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-bottom:8px;
+  }
+  .row-head label{font-size:13px; font-weight:600; color:var(--ink);}
+  .row-head span{font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums;}
+
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:28px; background:transparent;
+  }
+  input[type=range]::-webkit-slider-runnable-track{
+    height:4px; background:var(--line); border-radius:2px;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:20px; height:20px; border-radius:50%;
+    background:var(--yellow); margin-top:-8px; border:2px solid var(--bg);
+  }
+  input[type=range]::-moz-range-track{height:4px; background:var(--line); border-radius:2px;}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--yellow); border:2px solid var(--bg);}
+
+  .seg{
+    display:flex; background:var(--bg); border:1px solid var(--line);
+    border-radius:10px; padding:3px; gap:3px;
+  }
+  .seg button{
+    flex:1; border:none; background:transparent; color:var(--dim);
+    font-size:13px; font-weight:600; padding:9px 6px; border-radius:8px;
+    cursor:pointer;
+  }
+  .seg button.on{background:var(--yellow); color:#20200a;}
+
+  .bayer-row{display:none;}
+  .bayer-row.show{display:block;}
+
+  .actions{
+    display:flex; gap:10px; margin-top:16px;
+  }
+  .btn{
+    flex:1; border:none; border-radius:12px; padding:14px;
+    font-size:14px; font-weight:650; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:6px;
+  }
+  .btn.primary{background:var(--yellow); color:#20200a;}
+  .btn.ghost{background:transparent; color:var(--dim); border:1px solid var(--line);}
+  .btn:active{transform:scale(.98);}
+
+  .hint{
+    text-align:center; font-size:11px; color:var(--dim); margin-top:14px;
+    letter-spacing:.02em;
+  }
+
+  .spinner{
+    display:none; align-items:center; justify-content:center; gap:8px;
+    color:var(--dim); font-size:12px; padding:10px 0 0;
+  }
+  .spinner.on{display:flex;}
+  .dot{width:5px;height:5px;border-radius:50%;background:var(--yellow); animation:pulse 1s infinite ease-in-out;}
+  .dot:nth-child(2){animation-delay:.15s;} .dot:nth-child(3){animation-delay:.3s;}
+  @keyframes pulse{0%,80%,100%{opacity:.25} 40%{opacity:1}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">6-color · e-paper look</div>
+  <h1>sixcolor</h1>
+  <div class="sub">Dither any photo into a muted, six-color e-ink texture.</div>
+</header>
+
+<main>
+  <div class="drop" id="drop">
+    <div><b>Tap to choose a photo</b><br>or drop one here</div>
+    <input type="file" id="file" accept="image/*">
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="canvas-wrap">
+      <canvas id="canvas"></canvas>
+      <div class="badge" id="badge">6 colors</div>
+      <div class="swatches" id="swatches"></div>
+    </div>
+
+    <div class="spinner" id="spinner"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+
+    <div class="panel">
+      <div class="row">
+        <div class="row-head"><label>Dither method</label></div>
+        <div class="seg" id="methodSeg">
+          <button data-v="floyd" class="on">Floyd–Steinberg</button>
+          <button data-v="ordered">Ordered (Bayer)</button>
+        </div>
+      </div>
+
+      <div class="row bayer-row" id="bayerRow">
+        <div class="row-head"><label>Bayer grain</label><span id="bayerVal">4×4</span></div>
+        <div class="seg" id="bayerSeg">
+          <button data-v="2">Coarse</button>
+          <button data-v="4" class="on">Medium</button>
+          <button data-v="8">Fine</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-head"><label>Saturation blend</label><span id="satVal">0.60</span></div>
+        <input type="range" id="sat" min="0" max="1" step="0.01" value="0.6">
+      </div>
+
+      <div class="row">
+        <div class="row-head"><label>Brightness</label><span id="briVal">1.10</span></div>
+        <input type="range" id="bri" min="0.5" max="1.8" step="0.01" value="1.1">
+      </div>
+
+      <div class="row">
+        <div class="row-head"><label>Color intensity</label><span id="colVal">1.40</span></div>
+        <input type="range" id="col" min="0.5" max="2.5" step="0.01" value="1.4">
+      </div>
+
+      <div class="row">
+        <div class="row-head"><label>Output size</label><span id="resVal">600 × 400</span></div>
+        <div class="seg" id="resSeg">
+          <button data-v="400">Small</button>
+          <button data-v="600" class="on">Medium</button>
+          <button data-v="900">Large</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn ghost" id="newBtn">New photo</button>
+      <button class="btn primary" id="dlBtn">Download PNG</button>
+    </div>
+
+    <div class="hint">Everything runs on your device — nothing is uploaded.</div>
+  </div>
+</main>
+
+<script>
+(function(){
+  const drop = document.getElementById('drop');
+  const fileInput = document.getElementById('file');
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const spinner = document.getElementById('spinner');
+  const swatchesEl = document.getElementById('swatches');
+
+  // Palettes, ported from the reFrame ImageProcessor logic
+  const DESAT = [[0,0,0],[255,255,255],[0,255,0],[0,0,255],[255,0,0],[255,255,0]];
+  const SAT   = [[57,48,57],[255,255,255],[40,91,58],[0,128,255],[156,72,75],[208,190,71]];
+  // color order used by the palette builder: black, white, yellow, red, black, blue, green
+  const ORDER = [0,1,5,4,0,3,2];
+
+  let srcImage = null;
+  let state = {
+    method:'floyd', bayer:4, sat:0.6, bri:1.1, col:1.4, res:600
+  };
+
+  function buildPalette(saturation){
+    return ORDER.map(i=>{
+      const s = SAT[i], d = DESAT[i];
+      return [
+        Math.round(s[0]*saturation + d[0]*(1-saturation)),
+        Math.round(s[1]*saturation + d[1]*(1-saturation)),
+        Math.round(s[2]*saturation + d[2]*(1-saturation)),
+      ];
+    });
+  }
+
+  function renderSwatches(pal){
+    swatchesEl.innerHTML = '';
+    // dedupe (index 0 and 4 are both "black")
+    const seen = new Set();
+    pal.forEach(c=>{
+      const key = c.join(',');
+      if(seen.has(key)) return;
+      seen.add(key);
+      const d = document.createElement('div');
+      d.className='sw';
+      d.style.background = `rgb(${c[0]},${c[1]},${c[2]})`;
+      swatchesEl.appendChild(d);
+    });
+  }
+
+  // --- color helpers ---
+  function srgbToLinear(c){ c/=255; return c>0.04045 ? Math.pow((c+0.055)/1.055,2.4) : c/12.92; }
+  function rgbToLab(r,g,b){
+    r=srgbToLinear(r); g=srgbToLinear(g); b=srgbToLinear(b);
+    let X = r*0.4124564+g*0.3575761+b*0.1804375;
+    let Y = r*0.2126729+g*0.7151522+b*0.0721750;
+    let Z = r*0.0193339+g*0.1191920+b*0.9503041;
+    X/=0.95047; Z/=1.08883;
+    const f = t => t>0.008856 ? Math.cbrt(t) : (903.3*t+16)/116;
+    const fx=f(X), fy=f(Y), fz=f(Z);
+    return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
+  }
+  function nearestIndexLab(r,g,b,palLab){
+    const [L,A,B] = rgbToLab(r,g,b);
+    let best=0, bestD=Infinity;
+    for(let i=0;i<palLab.length;i++){
+      const dl=L-palLab[i][0], da=A-palLab[i][1], db=B-palLab[i][2];
+      const d=dl*dl+da*da+db*db;
+      if(d<bestD){bestD=d; best=i;}
+    }
+    return best;
+  }
+
+  function bayerMatrix(size){
+    if(size===2) return [[0,2],[3,1]].map(r=>r.map(v=>v/4));
+    if(size===8) return [
+      [0,32,8,40,2,34,10,42],[48,16,56,24,50,18,58,26],
+      [12,44,4,36,14,46,6,38],[60,28,52,20,62,30,54,22],
+      [3,35,11,43,1,33,9,41],[51,19,59,27,49,17,57,25],
+      [15,47,7,39,13,45,5,37],[63,31,55,23,61,29,53,21]
+    ].map(r=>r.map(v=>v/64));
+    return [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]].map(r=>r.map(v=>v/16));
+  }
+
+  function enhance(imgData, brightness, colorFactor){
+    const d = imgData.data;
+    for(let i=0;i<d.length;i+=4){
+      let r=d[i]*brightness, g=d[i+1]*brightness, b=d[i+2]*brightness;
+      // color/saturation enhance around per-pixel luminance (PIL ImageEnhance.Color equivalent)
+      const gray = 0.299*r+0.587*g+0.114*b;
+      r = gray + (r-gray)*colorFactor;
+      g = gray + (g-gray)*colorFactor;
+      b = gray + (b-gray)*colorFactor;
+      d[i]=Math.max(0,Math.min(255,r));
+      d[i+1]=Math.max(0,Math.min(255,g));
+      d[i+2]=Math.max(0,Math.min(255,b));
+    }
+    return imgData;
+  }
+
+  function floydSteinberg(imgData, pal){
+    const w=imgData.width, h=imgData.height;
+    const d = new Float32Array(imgData.data.length);
+    d.set(imgData.data);
+    const palLab = pal.map(c=>rgbToLab(c[0],c[1],c[2]));
+
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        const idx=(y*w+x)*4;
+        const or_=d[idx], og=d[idx+1], ob=d[idx+2];
+        const ci = nearestIndexLab(
+          Math.max(0,Math.min(255,or_)),
+          Math.max(0,Math.min(255,og)),
+          Math.max(0,Math.min(255,ob)), palLab);
+        const nc = pal[ci];
+        d[idx]=nc[0]; d[idx+1]=nc[1]; d[idx+2]=nc[2]; d[idx+3]=255;
+        const er=or_-nc[0], eg=og-nc[1], eb=ob-nc[2];
+        distribute(d,w,h,x+1,y,  er,eg,eb,7/16);
+        distribute(d,w,h,x-1,y+1,er,eg,eb,3/16);
+        distribute(d,w,h,x,  y+1,er,eg,eb,5/16);
+        distribute(d,w,h,x+1,y+1,er,eg,eb,1/16);
+      }
+    }
+    const out = new ImageData(w,h);
+    for(let i=0;i<d.length;i++) out.data[i] = i%4===3 ? 255 : d[i];
+    return out;
+  }
+  function distribute(d,w,h,x,y,er,eg,eb,factor){
+    if(x<0||x>=w||y<0||y>=h) return;
+    const idx=(y*w+x)*4;
+    d[idx]+=er*factor; d[idx+1]+=eg*factor; d[idx+2]+=eb*factor;
+  }
+
+  function orderedDither(imgData, pal, bayerSize){
+    const w=imgData.width, h=imgData.height;
+    const src = imgData.data;
+    const bm = bayerMatrix(bayerSize);
+    const palLab = pal.map(c=>rgbToLab(c[0],c[1],c[2]));
+
+    // per-channel threshold = max gap between sorted palette values
+    const thresholds=[0,1,2].map(ch=>{
+      const vals = pal.map(c=>c[ch]).sort((a,b)=>a-b);
+      let maxGap=0;
+      for(let i=1;i<vals.length;i++) maxGap=Math.max(maxGap, vals[i]-vals[i-1]);
+      return maxGap || 256;
+    });
+
+    const out = new ImageData(w,h);
+    for(let y=0;y<h;y++){
+      const brow = bm[y % bayerSize];
+      for(let x=0;x<w;x++){
+        const t = brow[x % bayerSize] - 0.5;
+        const idx=(y*w+x)*4;
+        const r = Math.max(0,Math.min(255, src[idx]   + t*thresholds[0]));
+        const g = Math.max(0,Math.min(255, src[idx+1] + t*thresholds[1]));
+        const b = Math.max(0,Math.min(255, src[idx+2] + t*thresholds[2]));
+        const ci = nearestIndexLab(r,g,b,palLab);
+        const nc = pal[ci];
+        out.data[idx]=nc[0]; out.data[idx+1]=nc[1]; out.data[idx+2]=nc[2]; out.data[idx+3]=255;
+      }
+    }
+    return out;
+  }
+
+  function targetSize(iw, ih, longEdge){
+    // mimic 3:2-ish landscape target while preserving aspect ratio, capped by longEdge
+    const scale = longEdge / Math.max(iw, ih);
+    return [Math.max(1,Math.round(iw*scale)), Math.max(1,Math.round(ih*scale))];
+  }
+
+  function process(){
+    if(!srcImage) return;
+    spinner.classList.add('on');
+    requestAnimationFrame(()=>{
+      const [tw, th] = targetSize(srcImage.width, srcImage.height, state.res);
+      canvas.width = tw; canvas.height = th;
+      ctx.drawImage(srcImage, 0, 0, tw, th);
+      let imgData = ctx.getImageData(0,0,tw,th);
+
+      imgData = enhance(imgData, state.bri, state.col);
+
+      const pal = buildPalette(state.sat);
+      renderSwatches(pal);
+
+      const result = state.method==='floyd'
+        ? floydSteinberg(imgData, pal)
+        : orderedDither(imgData, pal, state.bayer);
+
+      ctx.putImageData(result, 0, 0);
+      spinner.classList.remove('on');
+    });
+  }
+
+  // --- UI wiring ---
+  drop.addEventListener('click', ()=>fileInput.click());
+  ['dragover'].forEach(ev=>drop.addEventListener(ev, e=>{e.preventDefault(); drop.classList.add('drag');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev, e=>{e.preventDefault(); drop.classList.remove('drag');}));
+  drop.addEventListener('drop', e=>{
+    const f = e.dataTransfer.files[0];
+    if(f) loadFile(f);
+  });
+  fileInput.addEventListener('change', e=>{
+    const f = e.target.files[0];
+    if(f) loadFile(f);
+  });
+
+  function loadFile(file){
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      srcImage = img;
+      stage.classList.add('active');
+      drop.style.display='none';
+      process();
+    };
+    img.src = url;
+  }
+
+  document.getElementById('methodSeg').addEventListener('click', e=>{
+    const btn = e.target.closest('button'); if(!btn) return;
+    [...e.currentTarget.children].forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    state.method = btn.dataset.v;
+    document.getElementById('bayerRow').classList.toggle('show', state.method==='ordered');
+    process();
+  });
+
+  document.getElementById('bayerSeg').addEventListener('click', e=>{
+    const btn = e.target.closest('button'); if(!btn) return;
+    [...e.currentTarget.children].forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    state.bayer = parseInt(btn.dataset.v);
+    document.getElementById('bayerVal').textContent = state.bayer+'×'+state.bayer;
+    process();
+  });
+
+  document.getElementById('resSeg').addEventListener('click', e=>{
+    const btn = e.target.closest('button'); if(!btn) return;
+    [...e.currentTarget.children].forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    state.res = parseInt(btn.dataset.v);
+    const map = {400:'400 × 267', 600:'600 × 400', 900:'900 × 600'};
+    document.getElementById('resVal').textContent = map[state.res];
+    process();
+  });
+
+  function bindSlider(id, key, decimals, labelId){
+    const el = document.getElementById(id);
+    const label = document.getElementById(labelId);
+    el.addEventListener('input', ()=>{
+      state[key] = parseFloat(el.value);
+      label.textContent = state[key].toFixed(decimals);
+      process();
+    });
+  }
+  bindSlider('sat','sat',2,'satVal');
+  bindSlider('bri','bri',2,'briVal');
+  bindSlider('col','col',2,'colVal');
+
+  document.getElementById('newBtn').addEventListener('click', ()=>{
+    stage.classList.remove('active');
+    drop.style.display='';
+    fileInput.value='';
+    srcImage=null;
+  });
+
+  document.getElementById('dlBtn').addEventListener('click', ()=>{
+    const link = document.createElement('a');
+    link.download = 'dithered.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  renderSwatches(buildPalette(state.sat));
+})();
+</script>
+</body>
+</html>
